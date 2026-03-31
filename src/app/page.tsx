@@ -329,7 +329,7 @@ export default function Home() {
   return (
     <main className="flex-1">
       <header className="border-b border-border/50 py-12 text-center">
-        <p className="text-sm font-medium tracking-[0.2em] text-muted-foreground mb-3">RAINCODE</p>
+        <img src="/raincode-logo.png" alt="Raincode" className="h-10 mx-auto mb-4" />
         <h1 className="text-2xl sm:text-3xl font-medium mb-2">Automation Compatibility Checker</h1>
         <p className="text-muted-foreground text-sm max-w-xl mx-auto px-4">
           Answer a few questions about your client&apos;s tech stack to see which AI agents they can use and get instant pricing.
