@@ -15,13 +15,23 @@ import {
   PM_OPTIONS,
   STORAGE_OPTIONS,
   PRIORITY_OPTIONS,
+  ERP_OPTIONS,
+  KNOWLEDGE_RISK_OPTIONS,
+  QUOTING_OPTIONS,
+  CUSTOMER_TRACKING_OPTIONS,
+  DOCUMENT_VOLUME_OPTIONS,
+  HANDOVER_OPTIONS,
+  SYSTEM_COUNT_OPTIONS,
+  B2B_PRIORITY_OPTIONS,
 } from "@/lib/types";
-import type { CompatStatus, AgentResult } from "@/lib/types";
+import type { CompatStatus, AgentResult, B2BResult } from "@/lib/types";
 import { evaluateAgents } from "@/lib/agents";
+import { evaluateB2B } from "@/lib/b2b-agents";
 import { calculateFullPricing } from "@/lib/pricing";
+import { calculateB2BPricing } from "@/lib/b2b-pricing";
 import { generatePDF } from "@/lib/pdf";
 
-const TOTAL_STEPS = 8;
+const TOTAL_STEPS = 12;
 
 function OptionButton({
   label,
@@ -279,11 +289,92 @@ function AgentSection({ title, color, agents, expanded, onToggle, selectedIds, o
   );
 }
 
+function B2BSection({ title, color, solutions, expanded, onToggle, selectedIds, onSelect }: {
+  title: string; color: string; solutions: B2BResult[]; expanded: string | null; onToggle: (id: string | null) => void;
+  selectedIds: Set<string>; onSelect: (id: string) => void;
+}) {
+  return (
+    <div>
+      <h3 className={`text-xs font-medium uppercase tracking-wider ${color} mb-3 pb-2 border-b border-border`}>{title}</h3>
+      <div className="space-y-3">
+        {solutions.map((sol) => {
+          const borderColor = sol.status === "compatible" ? "border-l-emerald-500" : sol.status === "partial" ? "border-l-yellow-500" : "border-l-red-500";
+          const iconBg = sol.status === "compatible" ? "bg-emerald-500/15 text-emerald-400" : sol.status === "partial" ? "bg-yellow-500/15 text-yellow-400" : "bg-red-500/15 text-red-400";
+          const isOpen = expanded === sol.id;
+          const isSelected = selectedIds.has(sol.id);
+          return (
+            <Card key={sol.id} className={`border-l-4 ${borderColor} ${isSelected ? "ring-1 ring-primary/50" : ""}`}>
+              <CardContent className="pt-4 pb-3">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-start gap-3">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onSelect(sol.id); }}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-all ${
+                        isSelected ? "bg-primary text-primary-foreground" : iconBg
+                      }`}
+                    >
+                      {isSelected ? "\u2713" : sol.icon}
+                    </button>
+                    <div className="cursor-pointer" onClick={() => onToggle(isOpen ? null : sol.id)}>
+                      <p className="text-sm font-medium">{sol.name}</p>
+                      <p className="text-xs text-muted-foreground">{sol.desc}</p>
+                      <Badge variant="outline" className="text-[10px] mt-1 text-muted-foreground">{sol.tierLabel}</Badge>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <StatusBadge status={sol.status} />
+                    <span className={`text-xs text-muted-foreground transition-transform duration-200 cursor-pointer ${isOpen ? "rotate-180" : ""}`} onClick={() => onToggle(isOpen ? null : sol.id)}>&#9660;</span>
+                  </div>
+                </div>
+                {isOpen && (
+                  <div className="mt-4 border-t border-border pt-3 space-y-3">
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      {sol.supported.length > 0 && (
+                        <div className="rounded-lg bg-primary/5 p-3">
+                          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1.5">Connected Services</p>
+                          <ul className="space-y-0.5">{sol.supported.map((s, i) => <li key={i} className="text-xs">&#8226; {s}</li>)}</ul>
+                        </div>
+                      )}
+                      <div className="rounded-lg bg-emerald-500/5 p-3">
+                        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1.5">What It Does</p>
+                        <ul className="space-y-0.5">{sol.actions.map((a, i) => <li key={i} className="text-xs">&#8226; {a}</li>)}</ul>
+                      </div>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div className="rounded-lg bg-primary/5 p-3">
+                        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1.5">Pricing Range</p>
+                        <p className="text-xs">Implementation: {sek(sol.implFeeRange[0])} - {sek(sol.implFeeRange[1])}</p>
+                        <p className="text-xs">Monthly: {sek(sol.monthlyRange[0])} - {sek(sol.monthlyRange[1])}/mo</p>
+                      </div>
+                      <div className="rounded-lg bg-emerald-500/5 p-3">
+                        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1.5">Annual Impact</p>
+                        <p className="text-xs">{sol.annualImpact}</p>
+                      </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground"><strong>Powered by:</strong> {sol.deps.join(" + ")}</p>
+                    <div className="rounded-lg bg-primary/8 border-l-2 border-primary p-3">
+                      <p className="text-xs font-medium mb-0.5">Sales Talking Point</p>
+                      <p className="text-xs text-muted-foreground">{sol.reason}</p>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function Home() {
   const [step, setStep] = useState(1);
   const [answers, setAnswers] = useState<Answers>({ ...DEFAULT_ANSWERS });
   const [expandedAgent, setExpandedAgent] = useState<string | null>(null);
   const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(new Set());
+  const [selectedB2BIds, setSelectedB2BIds] = useState<Set<string>>(new Set());
+  const [expandedB2B, setExpandedB2B] = useState<string | null>(null);
 
   const update = useCallback(<K extends keyof Answers>(key: K, value: Answers[K]) => {
     setAnswers((prev) => ({ ...prev, [key]: value }));
@@ -304,6 +395,15 @@ export default function Home() {
     setAnswers((prev) => ({ ...prev, [key]: value }));
   }, []);
 
+  const toggleB2BSelection = useCallback((id: string) => {
+    setSelectedB2BIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   const canNext = (): boolean => {
     switch (step) {
       case 1: return answers.crm !== null;
@@ -314,6 +414,10 @@ export default function Home() {
       case 6: return answers.pm.length > 0 && answers.storage.length > 0;
       case 7: return answers.teamSize !== null;
       case 8: return answers.salesReps >= 1;
+      case 9: return answers.erp !== null;
+      case 10: return answers.knowledgeRisk !== null && answers.documentVolume !== null;
+      case 11: return answers.quotingProcess !== null && answers.customerTracking !== null;
+      case 12: return answers.handoverProcess !== null && answers.systemCount !== null;
       default: return true;
     }
   };
@@ -322,6 +426,8 @@ export default function Home() {
     if (n === "results") {
       const evaluated = evaluateAgents(answers);
       setSelectedAgentIds(new Set(evaluated.filter((a) => a.status === "compatible").map((a) => a.id)));
+      const evaluatedB2B = evaluateB2B(answers);
+      setSelectedB2BIds(new Set(evaluatedB2B.filter((s) => s.status === "compatible").map((s) => s.id)));
     }
     setStep(n === "results" ? TOTAL_STEPS + 1 : n);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -353,7 +459,21 @@ export default function Home() {
 
   const selectedAgentsList = agents.filter((a) => selectedAgentIds.has(a.id));
 
-  const reset = () => { setAnswers({ ...DEFAULT_ANSWERS }); setStep(1); setExpandedAgent(null); setSelectedAgentIds(new Set()); };
+  const b2bSolutions = step > TOTAL_STEPS ? evaluateB2B(answers) : [];
+  const compatibleB2B = b2bSolutions.filter((s) => s.status === "compatible");
+  const partialB2B = b2bSolutions.filter((s) => s.status === "partial");
+  const notCompatB2B = b2bSolutions.filter((s) => s.status === "not-compatible");
+
+  const selectedB2BList = b2bSolutions.filter((s) => selectedB2BIds.has(s.id));
+  const hasFullSuite = selAgent1 && selAgent2 && selAgent3;
+  const b2bPricing = step > TOTAL_STEPS && selectedB2BList.length > 0
+    ? calculateB2BPricing(selectedB2BList, hasFullSuite)
+    : null;
+
+  const grandTotalMonthly = (pricing?.totalMonthlyBundle ?? 0) + (b2bPricing?.discountedMonthly ?? 0);
+  const grandTotalImpl = (pricing?.implementationFee ?? 0) + (b2bPricing?.discountedImplFee ?? 0);
+
+  const reset = () => { setAnswers({ ...DEFAULT_ANSWERS }); setStep(1); setExpandedAgent(null); setSelectedAgentIds(new Set()); setSelectedB2BIds(new Set()); setExpandedB2B(null); };
 
   return (
     <main className="flex-1">
@@ -361,7 +481,7 @@ export default function Home() {
         <img src="/raincode-logo.png" alt="Raincode" className="h-10 mx-auto mb-4" />
         <h1 className="text-2xl sm:text-3xl font-medium mb-2">Automation Compatibility Checker</h1>
         <p className="text-muted-foreground text-sm max-w-xl mx-auto px-4">
-          Answer a few questions about your client&apos;s tech stack to see which AI agents they can use and get instant pricing.
+          Identify compatible AI Sales Agents and B2B Solutions, generate instant pricing, and download quotations.
         </p>
       </header>
 
@@ -470,33 +590,111 @@ export default function Home() {
         )}
 
         {step === 8 && (
-          <StepCard title="Usage & Pricing" stepNum={8}>
-            <Question label="Configure usage volume for pricing" hint="These determine monthly costs based on the client's scale." />
+          <StepCard title="Sales Agent Usage" stepNum={8}>
+            <Question label="Configure usage volume for sales agent pricing" hint="These determine monthly costs based on the client's scale." />
             <div className="space-y-6">
               <NumberInput label="How many sales reps will use the tools?" hint="Base tier covers 3 reps. Extra reps scale pricing proportionally." value={answers.salesReps} onChange={(n) => update("salesReps", n)} min={1} max={50} step={1} />
               <NumberInput label="Estimated meetings per month" hint="Base: 60/mo (~20/rep). Over 60 adds 70%. Over 100: +499 kr per 20." value={answers.meetingsPerMonth} onChange={(n) => update("meetingsPerMonth", n)} min={10} max={500} step={10} />
               <NumberInput label="Estimated transcripts per month" hint="Base: 60/mo (~20/rep). Same scaling as meetings." value={answers.transcriptsPerMonth} onChange={(n) => update("transcriptsPerMonth", n)} min={10} max={500} step={10} />
             </div>
-            <NavButtons canNext={canNext()} onBack={() => goStep(7)} onNext={() => goStep("results")} nextLabel="See Results & Pricing" />
+            <NavButtons canNext={canNext()} onBack={() => goStep(7)} onNext={() => goStep(9)} />
+          </StepCard>
+        )}
+
+        {step === 9 && (
+          <StepCard title="ERP & Business Systems" stepNum={9}>
+            <Question label="What ERP system does the client use?" hint="Determines compatibility with document processing, quoting, and integration solutions." />
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {ERP_OPTIONS.map((o) => <OptionButton key={o.value} label={o.label} desc={"desc" in o ? o.desc : undefined} selected={answers.erp === o.value} onClick={() => selectSingle("erp", o.value)} />)}
+            </div>
+            <div className="mt-6">
+              <Question label="How many disconnected systems does the client use?" hint="ERP, CRM, spreadsheets, email — how fragmented is their workflow?" />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
+                {SYSTEM_COUNT_OPTIONS.map((o) => <OptionButton key={o.value} label={o.label} desc={o.desc} selected={answers.systemCount === o.value} onClick={() => selectSingle("systemCount", o.value)} />)}
+              </div>
+            </div>
+            <NavButtons canNext={canNext()} onBack={() => goStep(8)} onNext={() => goStep(10)} />
+          </StepCard>
+        )}
+
+        {step === 10 && (
+          <StepCard title="Knowledge & Documents" stepNum={10}>
+            <Question label="Is there a risk of losing critical knowledge?" hint="Key employees retiring, leaving, or knowledge concentrated in few people." />
+            <div className="grid grid-cols-2 gap-2">
+              {KNOWLEDGE_RISK_OPTIONS.map((o) => <OptionButton key={o.value} label={o.label} desc={"desc" in o ? o.desc : undefined} selected={answers.knowledgeRisk === o.value} onClick={() => selectSingle("knowledgeRisk", o.value)} />)}
+            </div>
+            <div className="mt-6">
+              <Question label="How much document/data entry does the client do?" hint="Invoices, timesheets, purchase orders — manual entry into systems." />
+              <div className="grid grid-cols-2 gap-2 mt-2">
+                {DOCUMENT_VOLUME_OPTIONS.map((o) => <OptionButton key={o.value} label={o.label} desc={o.desc} selected={answers.documentVolume === o.value} onClick={() => selectSingle("documentVolume", o.value)} />)}
+              </div>
+            </div>
+            <NavButtons canNext={canNext()} onBack={() => goStep(9)} onNext={() => goStep(11)} />
+          </StepCard>
+        )}
+
+        {step === 11 && (
+          <StepCard title="Quoting & Customer Tracking" stepNum={11}>
+            <Question label="How does the client generate quotes/proposals?" hint="Manual quoting is one of the highest-ROI automation opportunities." />
+            <div className="grid grid-cols-2 gap-2">
+              {QUOTING_OPTIONS.map((o) => <OptionButton key={o.value} label={o.label} desc={"desc" in o ? o.desc : undefined} selected={answers.quotingProcess === o.value} onClick={() => selectSingle("quotingProcess", o.value)} />)}
+            </div>
+            <div className="mt-6">
+              <Question label="How does the client track customer health and churn risk?" hint="Proactive monitoring prevents revenue loss from inactive accounts." />
+              <div className="grid grid-cols-2 gap-2 mt-2">
+                {CUSTOMER_TRACKING_OPTIONS.map((o) => <OptionButton key={o.value} label={o.label} desc={o.desc} selected={answers.customerTracking === o.value} onClick={() => selectSingle("customerTracking", o.value)} />)}
+              </div>
+            </div>
+            <NavButtons canNext={canNext()} onBack={() => goStep(10)} onNext={() => goStep(12)} />
+          </StepCard>
+        )}
+
+        {step === 12 && (
+          <StepCard title="Handovers & B2B Priorities" stepNum={12}>
+            <Question label="How does the client handle sales-to-operations handovers?" hint="Incomplete handovers cause rework, delays, and lost revenue." />
+            <div className="grid grid-cols-2 gap-2">
+              {HANDOVER_OPTIONS.map((o) => <OptionButton key={o.value} label={o.label} desc={"desc" in o ? o.desc : undefined} selected={answers.handoverProcess === o.value} onClick={() => selectSingle("handoverProcess", o.value)} />)}
+            </div>
+            <div className="mt-6">
+              <Question label="Which B2B pain points are most urgent?" hint="Select up to 3 to prioritize recommendations." />
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
+                {B2B_PRIORITY_OPTIONS.map((o) => <OptionButton key={o.value} label={o.label} selected={answers.b2bPriority.includes(o.value)} onClick={() => toggleMulti("b2bPriority", o.value, 3)} />)}
+              </div>
+              <p className="text-xs text-muted-foreground italic mt-1">Select up to 3</p>
+            </div>
+            <NavButtons canNext={canNext()} onBack={() => goStep(11)} onNext={() => goStep("results")} nextLabel="See Results & Pricing" />
           </StepCard>
         )}
 
         {step > TOTAL_STEPS && (
           <div className="space-y-6">
+            {/* Client Tech Stack */}
             <Card>
               <CardHeader className="pb-3"><CardTitle className="text-sm font-medium">Client Tech Stack</CardTitle></CardHeader>
               <CardContent>
                 <div className="flex flex-wrap gap-1.5">
-                  {answers.crm && <Badge variant="secondary" className="text-xs">{CRM_OPTIONS.find(o => o.value === answers.crm)?.label}</Badge>}
+                  {answers.crm && answers.crm !== "none_crm" && <Badge variant="secondary" className="text-xs">{CRM_OPTIONS.find(o => o.value === answers.crm)?.label}</Badge>}
+                  {answers.erp && answers.erp !== "none_erp" && <Badge variant="secondary" className="text-xs">{ERP_OPTIONS.find(o => o.value === answers.erp)?.label}</Badge>}
                   {answers.comm.filter(c => !c.startsWith("none")).map(c => <Badge key={c} variant="secondary" className="text-xs">{COMM_OPTIONS.find(o => o.value === c)?.label}</Badge>)}
+                  {answers.video.filter(v => !v.startsWith("none")).map(v => <Badge key={v} variant="secondary" className="text-xs">{VIDEO_OPTIONS.find(o => o.value === v)?.label}</Badge>)}
                   {answers.email && <Badge variant="secondary" className="text-xs">{EMAIL_OPTIONS.find(o => o.value === answers.email)?.label}</Badge>}
                   {answers.linkedin === "yes" && <Badge variant="secondary" className="text-xs">LinkedIn Active</Badge>}
                   {answers.coldEmail === "yes" && <Badge variant="secondary" className="text-xs">Cold Email</Badge>}
+                  {answers.pm.filter(p => !p.startsWith("none")).map(p => <Badge key={p} variant="secondary" className="text-xs">{PM_OPTIONS.find(o => o.value === p)?.label}</Badge>)}
+                  {answers.storage.filter(s => !s.startsWith("none")).map(s => <Badge key={s} variant="secondary" className="text-xs">{STORAGE_OPTIONS.find(o => o.value === s)?.label}</Badge>)}
                   <Badge variant="secondary" className="text-xs">Team: {answers.teamSize}</Badge>
                   <Badge variant="secondary" className="text-xs">{answers.salesReps} reps</Badge>
                 </div>
               </CardContent>
             </Card>
+
+            {/* ─── AI SALES AGENTS SECTION ─── */}
+            <div className="border-t border-border pt-4">
+              <h2 className="text-lg font-medium mb-4 flex items-center gap-2">
+                AI Sales Agents
+                <Badge variant="outline" className="text-xs text-muted-foreground">Agent Suite</Badge>
+              </h2>
+            </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <SummaryCard num={compatibleAgents.length} label="Compatible" color="text-emerald-400" />
@@ -509,7 +707,7 @@ export default function Home() {
               <Card className="border-primary/30">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-medium flex items-center gap-2">
-                    Pricing Estimate <Badge variant="outline" className="text-xs text-muted-foreground">SEK/month</Badge>
+                    Sales Agent Pricing <Badge variant="outline" className="text-xs text-muted-foreground">SEK/month</Badge>
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -544,31 +742,139 @@ export default function Home() {
               </Card>
             )}
 
+            {compatibleAgents.length > 0 && <AgentSection title={`Ready to Deploy (${compatibleAgents.length})`} color="text-emerald-400" agents={compatibleAgents} expanded={expandedAgent} onToggle={setExpandedAgent} selectedIds={selectedAgentIds} onSelect={toggleAgentSelection} />}
+            {partialAgents.length > 0 && <AgentSection title={`Partially Compatible (${partialAgents.length})`} color="text-yellow-400" agents={partialAgents} expanded={expandedAgent} onToggle={setExpandedAgent} selectedIds={selectedAgentIds} onSelect={toggleAgentSelection} />}
+            {notCompatAgents.length > 0 && <AgentSection title={`Not Compatible (${notCompatAgents.length})`} color="text-red-400" agents={notCompatAgents} expanded={expandedAgent} onToggle={setExpandedAgent} selectedIds={selectedAgentIds} onSelect={toggleAgentSelection} />}
+
+            {/* ─── B2B AI SOLUTIONS SECTION ─── */}
+            <div className="border-t border-border pt-4">
+              <h2 className="text-lg font-medium mb-4 flex items-center gap-2">
+                B2B AI Solutions
+                <Badge variant="outline" className="text-xs text-muted-foreground">Operations & Automation</Badge>
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <SummaryCard num={compatibleB2B.length} label="Compatible" color="text-emerald-400" />
+              <SummaryCard num={partialB2B.length} label="Partial" color="text-yellow-400" />
+              <SummaryCard num={notCompatB2B.length} label="Not Compatible" color="text-red-400" />
+              <SummaryCard num={b2bSolutions.length} label="Total Solutions" color="text-primary" />
+            </div>
+
+            {b2bPricing && (
+              <Card className="border-primary/30">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-medium flex items-center gap-2">
+                    B2B Solution Pricing <Badge variant="outline" className="text-xs text-muted-foreground">SEK</Badge>
+                    {hasFullSuite && <Badge className="bg-emerald-500/15 text-emerald-400 border-emerald-500/30 text-[10px]">Full Suite: -10% on B2B</Badge>}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-3">
+                    {b2bPricing.solutions.map((s) => (
+                      <div key={s.id} className="flex items-start justify-between gap-4 rounded-lg border border-border/50 bg-card p-3">
+                        <div className="space-y-0.5">
+                          <p className="text-sm font-medium">{s.name}</p>
+                          <p className="text-xs text-muted-foreground">Implementation: {sek(s.implFee)}</p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-sm font-semibold">{sek(s.monthlyRetainer)}</p>
+                          <p className="text-xs text-muted-foreground">/mo</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="border-t border-border pt-3 space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Total monthly</span>
+                      <span>{sek(b2bPricing.totalMonthly)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Total implementation</span>
+                      <span>{sek(b2bPricing.totalImplFee)}</span>
+                    </div>
+                    {b2bPricing.discountPercent > 0 && (
+                      <>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-emerald-400 font-medium">Discount (-{b2bPricing.discountPercent}%)</span>
+                          <span className="text-emerald-400 font-medium">-{sek(b2bPricing.bundleDiscount)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm border-t border-border pt-2">
+                          <span className="font-medium">Discounted implementation</span>
+                          <span className="font-medium">{sek(b2bPricing.discountedImplFee)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                          <span className="font-medium">Discounted monthly</span>
+                          <span className="font-medium">{sek(b2bPricing.discountedMonthly)}/mo</span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {compatibleB2B.length > 0 && <B2BSection title={`Compatible Solutions (${compatibleB2B.length})`} color="text-emerald-400" solutions={compatibleB2B} expanded={expandedB2B} onToggle={setExpandedB2B} selectedIds={selectedB2BIds} onSelect={toggleB2BSelection} />}
+            {partialB2B.length > 0 && <B2BSection title={`Partial Compatibility (${partialB2B.length})`} color="text-yellow-400" solutions={partialB2B} expanded={expandedB2B} onToggle={setExpandedB2B} selectedIds={selectedB2BIds} onSelect={toggleB2BSelection} />}
+            {notCompatB2B.length > 0 && <B2BSection title={`Not Compatible (${notCompatB2B.length})`} color="text-red-400" solutions={notCompatB2B} expanded={expandedB2B} onToggle={setExpandedB2B} selectedIds={selectedB2BIds} onSelect={toggleB2BSelection} />}
+
+            {/* ─── GRAND TOTAL ─── */}
+            {(pricing || b2bPricing) && (
+              <Card className="border-primary bg-primary/5">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-medium">Combined Quotation Summary</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {pricing && (selAgent1 || selAgent2 || selAgent3) && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Sales Agents monthly</span>
+                      <span>{sek(pricing.totalMonthlyBundle)}/mo</span>
+                    </div>
+                  )}
+                  {b2bPricing && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">B2B Solutions monthly</span>
+                      <span>{sek(b2bPricing.discountedMonthly)}/mo</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-base font-semibold border-t border-border pt-3">
+                    <span>Total Monthly</span>
+                    <span className="text-primary">{sek(grandTotalMonthly)}/mo</span>
+                  </div>
+                  <div className="flex justify-between text-sm border-t border-border pt-2">
+                    <span className="text-muted-foreground">Total Implementation (one-time)</span>
+                    <span className="font-medium">{sek(grandTotalImpl)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>{selectedAgentIds.size} agent{selectedAgentIds.size !== 1 ? "s" : ""} + {selectedB2BIds.size} solution{selectedB2BIds.size !== 1 ? "s" : ""} selected</span>
+                    {hasFullSuite && <span className="text-emerald-400">Full Suite discount applied to B2B</span>}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Raincode Infrastructure */}
             <Card>
               <CardHeader className="pb-3"><CardTitle className="text-sm font-medium">Provided by Raincode (No Client Setup)</CardTitle></CardHeader>
               <CardContent>
                 <div className="flex flex-wrap gap-2">
-                  {["Claude AI", "n8n", "Supabase", "Clay", "Firecrawl", "Hetzner", "Upstash Redis", "Infisical"].map((d) => (
+                  {["Claude AI", "n8n", "Supabase", "Clay", "Firecrawl", "Hetzner", "Upstash Redis", "Qdrant", "Infisical"].map((d) => (
                     <Badge key={d} className="bg-primary/10 text-primary border-primary/20 text-xs">&#10003; {d}</Badge>
                   ))}
                 </div>
               </CardContent>
             </Card>
 
-            {compatibleAgents.length > 0 && <AgentSection title={`Ready to Deploy (${compatibleAgents.length})`} color="text-emerald-400" agents={compatibleAgents} expanded={expandedAgent} onToggle={setExpandedAgent} selectedIds={selectedAgentIds} onSelect={toggleAgentSelection} />}
-            {partialAgents.length > 0 && <AgentSection title={`Partially Compatible (${partialAgents.length})`} color="text-yellow-400" agents={partialAgents} expanded={expandedAgent} onToggle={setExpandedAgent} selectedIds={selectedAgentIds} onSelect={toggleAgentSelection} />}
-            {notCompatAgents.length > 0 && <AgentSection title={`Not Compatible (${notCompatAgents.length})`} color="text-red-400" agents={notCompatAgents} expanded={expandedAgent} onToggle={setExpandedAgent} selectedIds={selectedAgentIds} onSelect={toggleAgentSelection} />}
-
-            <div className="flex gap-3 pt-2">
+            <div className="flex flex-wrap gap-3 pt-2">
               <Button variant="outline" onClick={reset}>Start Over</Button>
               <Button
-                onClick={() => generatePDF(answers, selectedAgentsList, pricing)}
-                disabled={selectedAgentsList.length === 0}
+                onClick={() => generatePDF(answers, selectedAgentsList, pricing, selectedB2BList, b2bPricing, grandTotalMonthly, grandTotalImpl)}
+                disabled={selectedAgentsList.length === 0 && selectedB2BList.length === 0}
               >
-                Download PDF Report
+                Download PDF Quotation
               </Button>
               <span className="text-xs text-muted-foreground self-center">
-                {selectedAgentIds.size} agent{selectedAgentIds.size !== 1 ? "s" : ""} selected
+                {selectedAgentIds.size + selectedB2BIds.size} item{selectedAgentIds.size + selectedB2BIds.size !== 1 ? "s" : ""} selected
               </span>
             </div>
           </div>

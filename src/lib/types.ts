@@ -12,6 +12,18 @@ export interface Answers {
   salesReps: number;
   meetingsPerMonth: number;
   transcriptsPerMonth: number;
+  // B2B questions
+  erp: string | null;
+  knowledgeRisk: string | null;
+  quotingProcess: string | null;
+  quotesPerMonth: number;
+  customerTracking: string | null;
+  activeAccounts: number;
+  documentVolume: string | null;
+  docsPerMonth: number;
+  handoverProcess: string | null;
+  systemCount: string | null;
+  b2bPriority: string[];
 }
 
 export const DEFAULT_ANSWERS: Answers = {
@@ -28,6 +40,17 @@ export const DEFAULT_ANSWERS: Answers = {
   salesReps: 3,
   meetingsPerMonth: 60,
   transcriptsPerMonth: 60,
+  erp: null,
+  knowledgeRisk: null,
+  quotingProcess: null,
+  quotesPerMonth: 30,
+  customerTracking: null,
+  activeAccounts: 50,
+  documentVolume: null,
+  docsPerMonth: 200,
+  handoverProcess: null,
+  systemCount: null,
+  b2bPriority: [],
 };
 
 export type CompatStatus = "compatible" | "partial" | "not-compatible";
@@ -108,3 +131,81 @@ export const PRIORITY_OPTIONS = [
   { value: "task_auto", label: "Task Automation" },
   { value: "reporting", label: "Reporting & Analytics" },
 ] as const;
+
+export const ERP_OPTIONS = [
+  { value: "visma", label: "Visma" },
+  { value: "fortnox", label: "Fortnox" },
+  { value: "microsoft_nav", label: "MS Dynamics NAV/BC" },
+  { value: "sap", label: "SAP" },
+  { value: "monitor", label: "Monitor ERP" },
+  { value: "jeeves", label: "Jeeves" },
+  { value: "other_erp", label: "Other ERP", desc: "Has API access" },
+  { value: "none_erp", label: "No ERP" },
+] as const;
+
+export const KNOWLEDGE_RISK_OPTIONS = [
+  { value: "high", label: "High Risk", desc: "Key people retiring/leaving within 12 months" },
+  { value: "medium", label: "Medium Risk", desc: "Knowledge concentrated in few people" },
+  { value: "low", label: "Low Risk", desc: "Well-documented processes" },
+  { value: "none", label: "Not a Concern" },
+] as const;
+
+export const QUOTING_OPTIONS = [
+  { value: "manual_heavy", label: "Fully Manual", desc: "Excel/Word, 30+ min per quote" },
+  { value: "semi_manual", label: "Semi-Manual", desc: "Some templates, still slow" },
+  { value: "erp_quoting", label: "ERP-Based", desc: "Quotes generated from ERP" },
+  { value: "automated", label: "Already Automated" },
+] as const;
+
+export const CUSTOMER_TRACKING_OPTIONS = [
+  { value: "none_tracking", label: "No Tracking", desc: "Reactive; no health monitoring" },
+  { value: "basic", label: "Basic CRM Only", desc: "Contact info but no health scores" },
+  { value: "some", label: "Some Monitoring", desc: "Manual check-ins, no automation" },
+  { value: "full", label: "Full Health Scoring", desc: "Automated churn prevention" },
+] as const;
+
+export const DOCUMENT_VOLUME_OPTIONS = [
+  { value: "high", label: "High Volume", desc: "200+ docs/month (invoices, timesheets, POs)" },
+  { value: "medium", label: "Medium Volume", desc: "50-200 docs/month" },
+  { value: "low", label: "Low Volume", desc: "Under 50 docs/month" },
+  { value: "none_docs", label: "Mostly Digital", desc: "No significant paper/PDF processing" },
+] as const;
+
+export const HANDOVER_OPTIONS = [
+  { value: "broken", label: "Broken Process", desc: "Info regularly lost between teams" },
+  { value: "manual", label: "Manual Handover", desc: "Email/meeting-based, sometimes incomplete" },
+  { value: "structured", label: "Structured", desc: "Checklist exists but not enforced" },
+  { value: "automated", label: "Already Automated" },
+] as const;
+
+export const SYSTEM_COUNT_OPTIONS = [
+  { value: "many", label: "5+ Systems", desc: "Highly fragmented, lots of manual bridging" },
+  { value: "several", label: "3-4 Systems", desc: "Some integration gaps" },
+  { value: "few", label: "1-2 Systems", desc: "Mostly consolidated" },
+] as const;
+
+export const B2B_PRIORITY_OPTIONS = [
+  { value: "knowledge", label: "Knowledge Preservation" },
+  { value: "quoting", label: "Quote Automation" },
+  { value: "churn", label: "Customer Intelligence" },
+  { value: "doc_processing", label: "Document Processing" },
+  { value: "handover", label: "Handover Automation" },
+  { value: "integration", label: "System Integration" },
+] as const;
+
+export interface B2BResult {
+  id: string;
+  name: string;
+  icon: string;
+  tier: "tier1" | "tier2";
+  tierLabel: string;
+  desc: string;
+  status: CompatStatus;
+  reason: string;
+  supported: string[];
+  actions: string[];
+  deps: string[];
+  implFeeRange: [number, number];
+  monthlyRange: [number, number];
+  annualImpact: string;
+}

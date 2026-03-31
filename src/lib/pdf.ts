@@ -1,5 +1,5 @@
 import jsPDF from "jspdf";
-import type { AgentResult, Answers } from "./types";
+import type { AgentResult, Answers, B2BResult } from "./types";
 import {
   CRM_OPTIONS,
   COMM_OPTIONS,
@@ -7,8 +7,10 @@ import {
   EMAIL_OPTIONS,
   PM_OPTIONS,
   STORAGE_OPTIONS,
+  ERP_OPTIONS,
 } from "./types";
 import type { PricingResult } from "./pricing";
+import type { B2BPricingResult } from "./b2b-pricing";
 
 const BLUE = [56, 122, 195] as const; // #387ac3
 const DARK = [7, 7, 9] as const;
@@ -31,7 +33,11 @@ function lookupLabel(
 export function generatePDF(
   answers: Answers,
   selectedAgents: AgentResult[],
-  pricing: PricingResult | null
+  pricing: PricingResult | null,
+  selectedB2B: B2BResult[] = [],
+  b2bPricing: B2BPricingResult | null = null,
+  grandTotalMonthly: number = 0,
+  grandTotalImpl: number = 0
 ) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageW = doc.internal.pageSize.getWidth();
@@ -87,6 +93,13 @@ export function generatePDF(
     stackItems.push({
       category: "CRM",
       value: lookupLabel(CRM_OPTIONS, answers.crm),
+    });
+  }
+
+  if (answers.erp && answers.erp !== "none_erp") {
+    stackItems.push({
+      category: "ERP",
+      value: lookupLabel(ERP_OPTIONS, answers.erp),
     });
   }
 
@@ -362,6 +375,127 @@ export function generatePDF(
     );
   }
 
+  // ─── B2B Solutions ───
+  if (selectedB2B.length > 0) {
+    y += 4;
+    checkPage(20);
+    doc.setFillColor(30, 30, 34);
+    doc.roundedRect(margin, y, contentW, 8, 2, 2, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...WHITE);
+    doc.text(
+      `B2B AI SOLUTIONS (${selectedB2B.length})`,
+      margin + 4,
+      y + 5.5
+    );
+    y += 14;
+
+    for (const sol of selectedB2B) {
+      checkPage(28);
+
+      const statusColor =
+        sol.status === "compatible"
+          ? GREEN
+          : sol.status === "partial"
+            ? YELLOW
+            : [239, 68, 68];
+
+      doc.setFillColor(22, 22, 26);
+      doc.roundedRect(margin, y, contentW, 22, 2, 2, "F");
+      doc.setFillColor(...(statusColor as [number, number, number]));
+      doc.rect(margin, y, 2, 22, "F");
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(...WHITE);
+      doc.text(sol.name, margin + 6, y + 6);
+
+      doc.setFontSize(7);
+      doc.setTextColor(...MUTED);
+      doc.text(sol.tierLabel, margin + contentW - 4, y + 6, { align: "right" });
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(...MUTED);
+      const descLines = doc.splitTextToSize(sol.desc, contentW - 12);
+      doc.text(descLines[0], margin + 6, y + 12);
+
+      doc.text(
+        `Impact: ${sol.annualImpact}`,
+        margin + 6,
+        y + 17.5
+      );
+
+      y += 26;
+    }
+  }
+
+  // ─── B2B Pricing ───
+  if (b2bPricing && b2bPricing.solutions.length > 0) {
+    y += 4;
+    checkPage(50);
+    doc.setFillColor(...(BLUE as unknown as [number, number, number]));
+    doc.roundedRect(margin, y, contentW, 8, 2, 2, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...WHITE);
+    doc.text("B2B SOLUTION PRICING (SEK)", margin + 4, y + 5.5);
+    y += 14;
+
+    for (const row of b2bPricing.solutions) {
+      checkPage(12);
+      doc.setFillColor(22, 22, 26);
+      doc.roundedRect(margin, y, contentW, 10, 1, 1, "F");
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(...WHITE);
+      doc.text(row.name, margin + 4, y + 4.5);
+
+      doc.setFontSize(7);
+      doc.setTextColor(...MUTED);
+      doc.text(`Impl: ${sek(row.implFee)}`, margin + 4, y + 8);
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(...WHITE);
+      doc.text(sek(row.monthlyRetainer) + "/mo", margin + contentW - 4, y + 5.5, { align: "right" });
+
+      y += 13;
+    }
+
+    if (b2bPricing.discountPercent > 0) {
+      checkPage(10);
+      y += 2;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(...GREEN);
+      doc.text(`Discount (-${b2bPricing.discountPercent}%)`, margin + 4, y);
+      doc.text(`-${sek(b2bPricing.bundleDiscount)}`, margin + contentW - 4, y, { align: "right" });
+      y += 6;
+    }
+  }
+
+  // ─── Grand Total ───
+  if (grandTotalMonthly > 0) {
+    y += 6;
+    checkPage(20);
+    doc.setFillColor(...(BLUE as unknown as [number, number, number]));
+    doc.roundedRect(margin, y, contentW, 18, 2, 2, "F");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(...WHITE);
+    doc.text("TOTAL MONTHLY", margin + 4, y + 7);
+    doc.text(sek(grandTotalMonthly) + "/mo", margin + contentW - 4, y + 7, { align: "right" });
+
+    doc.setFontSize(9);
+    doc.setTextColor(200, 200, 210);
+    doc.text("TOTAL IMPLEMENTATION", margin + 4, y + 14);
+    doc.text(sek(grandTotalImpl), margin + contentW - 4, y + 14, { align: "right" });
+  }
+
   // ─── Footer ───
   const pageH = doc.internal.pageSize.getHeight();
   doc.setFontSize(7);
@@ -373,5 +507,5 @@ export function generatePDF(
     { align: "center" }
   );
 
-  doc.save("Raincode_Compatibility_Report.pdf");
+  doc.save("Raincode_Quotation.pdf");
 }
