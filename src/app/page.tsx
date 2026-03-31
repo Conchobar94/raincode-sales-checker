@@ -19,6 +19,7 @@ import {
 import type { CompatStatus, AgentResult } from "@/lib/types";
 import { evaluateAgents } from "@/lib/agents";
 import { calculateFullPricing } from "@/lib/pricing";
+import { generatePDF } from "@/lib/pdf";
 
 const TOTAL_STEPS = 8;
 
@@ -209,8 +210,9 @@ function PricingRow({ label, price, detail, overage }: { label: string; price: n
   );
 }
 
-function AgentSection({ title, color, agents, expanded, onToggle }: {
+function AgentSection({ title, color, agents, expanded, onToggle, selectedIds, onSelect }: {
   title: string; color: string; agents: AgentResult[]; expanded: string | null; onToggle: (id: string | null) => void;
+  selectedIds: Set<string>; onSelect: (id: string) => void;
 }) {
   return (
     <div>
@@ -220,20 +222,31 @@ function AgentSection({ title, color, agents, expanded, onToggle }: {
           const borderColor = agent.status === "compatible" ? "border-l-emerald-500" : agent.status === "partial" ? "border-l-yellow-500" : "border-l-red-500";
           const iconBg = agent.status === "compatible" ? "bg-emerald-500/15 text-emerald-400" : agent.status === "partial" ? "bg-yellow-500/15 text-yellow-400" : "bg-red-500/15 text-red-400";
           const isOpen = expanded === agent.id;
+          const isSelected = selectedIds.has(agent.id);
           return (
-            <Card key={agent.id} className={`border-l-4 ${borderColor} cursor-pointer`} onClick={() => onToggle(isOpen ? null : agent.id)}>
+            <Card key={agent.id} className={`border-l-4 ${borderColor} ${isSelected ? "ring-1 ring-primary/50" : ""}`}>
               <CardContent className="pt-4 pb-3">
                 <div className="flex items-start justify-between">
                   <div className="flex items-start gap-3">
-                    <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold ${iconBg}`}>{agent.icon}</div>
-                    <div>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onSelect(agent.id); }}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold transition-all ${
+                        isSelected
+                          ? "bg-primary text-primary-foreground"
+                          : iconBg
+                      }`}
+                    >
+                      {isSelected ? "\u2713" : agent.icon}
+                    </button>
+                    <div className="cursor-pointer" onClick={() => onToggle(isOpen ? null : agent.id)}>
                       <p className="text-sm font-medium">{agent.name}</p>
                       <p className="text-xs text-muted-foreground">{agent.desc}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <StatusBadge status={agent.status} />
-                    <span className={`text-xs text-muted-foreground transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}>&#9660;</span>
+                    <span className={`text-xs text-muted-foreground transition-transform duration-200 cursor-pointer ${isOpen ? "rotate-180" : ""}`} onClick={() => onToggle(isOpen ? null : agent.id)}>&#9660;</span>
                   </div>
                 </div>
                 {isOpen && (
@@ -270,6 +283,7 @@ export default function Home() {
   const [step, setStep] = useState(1);
   const [answers, setAnswers] = useState<Answers>({ ...DEFAULT_ANSWERS });
   const [expandedAgent, setExpandedAgent] = useState<string | null>(null);
+  const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(new Set());
 
   const update = useCallback(<K extends keyof Answers>(key: K, value: Answers[K]) => {
     setAnswers((prev) => ({ ...prev, [key]: value }));
@@ -305,6 +319,10 @@ export default function Home() {
   };
 
   const goStep = (n: number | "results") => {
+    if (n === "results") {
+      const evaluated = evaluateAgents(answers);
+      setSelectedAgentIds(new Set(evaluated.filter((a) => a.status === "compatible").map((a) => a.id)));
+    }
     setStep(n === "results" ? TOTAL_STEPS + 1 : n);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -316,15 +334,26 @@ export default function Home() {
   const partialAgents = agents.filter((a) => a.status === "partial");
   const notCompatAgents = agents.filter((a) => a.status === "not-compatible");
 
-  const hasAgent1 = agents.find((a) => a.id === "agent1")?.status === "compatible";
-  const hasAgent2 = agents.find((a) => a.id === "agent2")?.status === "compatible";
-  const hasAgent3 = agents.find((a) => a.id === "agent3")?.status === "compatible";
+  const toggleAgentSelection = useCallback((id: string) => {
+    setSelectedAgentIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const selAgent1 = selectedAgentIds.has("agent1");
+  const selAgent2 = selectedAgentIds.has("agent2");
+  const selAgent3 = selectedAgentIds.has("agent3");
 
   const pricing = step > TOTAL_STEPS
-    ? calculateFullPricing(answers.salesReps, answers.meetingsPerMonth, answers.transcriptsPerMonth, { agent1: !!hasAgent1, agent2: !!hasAgent2, agent3: !!hasAgent3 })
+    ? calculateFullPricing(answers.salesReps, answers.meetingsPerMonth, answers.transcriptsPerMonth, { agent1: selAgent1, agent2: selAgent2, agent3: selAgent3 })
     : null;
 
-  const reset = () => { setAnswers({ ...DEFAULT_ANSWERS }); setStep(1); setExpandedAgent(null); };
+  const selectedAgentsList = agents.filter((a) => selectedAgentIds.has(a.id));
+
+  const reset = () => { setAnswers({ ...DEFAULT_ANSWERS }); setStep(1); setExpandedAgent(null); setSelectedAgentIds(new Set()); };
 
   return (
     <main className="flex-1">
@@ -476,7 +505,7 @@ export default function Home() {
               <SummaryCard num={agents.length} label="Total Agents" color="text-primary" />
             </div>
 
-            {pricing && (hasAgent1 || hasAgent2 || hasAgent3) && (
+            {pricing && (selAgent1 || selAgent2 || selAgent3) && (
               <Card className="border-primary/30">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-medium flex items-center gap-2">
@@ -526,13 +555,21 @@ export default function Home() {
               </CardContent>
             </Card>
 
-            {compatibleAgents.length > 0 && <AgentSection title={`Ready to Deploy (${compatibleAgents.length})`} color="text-emerald-400" agents={compatibleAgents} expanded={expandedAgent} onToggle={setExpandedAgent} />}
-            {partialAgents.length > 0 && <AgentSection title={`Partially Compatible (${partialAgents.length})`} color="text-yellow-400" agents={partialAgents} expanded={expandedAgent} onToggle={setExpandedAgent} />}
-            {notCompatAgents.length > 0 && <AgentSection title={`Not Compatible (${notCompatAgents.length})`} color="text-red-400" agents={notCompatAgents} expanded={expandedAgent} onToggle={setExpandedAgent} />}
+            {compatibleAgents.length > 0 && <AgentSection title={`Ready to Deploy (${compatibleAgents.length})`} color="text-emerald-400" agents={compatibleAgents} expanded={expandedAgent} onToggle={setExpandedAgent} selectedIds={selectedAgentIds} onSelect={toggleAgentSelection} />}
+            {partialAgents.length > 0 && <AgentSection title={`Partially Compatible (${partialAgents.length})`} color="text-yellow-400" agents={partialAgents} expanded={expandedAgent} onToggle={setExpandedAgent} selectedIds={selectedAgentIds} onSelect={toggleAgentSelection} />}
+            {notCompatAgents.length > 0 && <AgentSection title={`Not Compatible (${notCompatAgents.length})`} color="text-red-400" agents={notCompatAgents} expanded={expandedAgent} onToggle={setExpandedAgent} selectedIds={selectedAgentIds} onSelect={toggleAgentSelection} />}
 
             <div className="flex gap-3 pt-2">
               <Button variant="outline" onClick={reset}>Start Over</Button>
-              <Button onClick={() => window.print()}>Print / PDF</Button>
+              <Button
+                onClick={() => generatePDF(answers, selectedAgentsList, pricing)}
+                disabled={selectedAgentsList.length === 0}
+              >
+                Download PDF Report
+              </Button>
+              <span className="text-xs text-muted-foreground self-center">
+                {selectedAgentIds.size} agent{selectedAgentIds.size !== 1 ? "s" : ""} selected
+              </span>
             </div>
           </div>
         )}
